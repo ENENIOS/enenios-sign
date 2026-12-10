@@ -35,7 +35,7 @@ jobs:
             "https://github.com/zhlynn/zsign/releases/latest/download/zsign-linux-musl-static.tar.gz"
           mkdir -p /tmp/zb
           tar -xzf /tmp/zsign.tar.gz -C /tmp/zb
-          BIN=$(find /tmp/zb -name zsign -type f | head -n1)
+          BIN=$(find /tmp/zb -maxdepth 2 -name 'zsign*' -type f | head -n1)
           [ -n "$BIN" ] || { echo "zsign binary not found in archive"; exit 1; }
           cp "$BIN" /tmp/zsign
           chmod +x /tmp/zsign
