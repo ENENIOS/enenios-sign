@@ -25,12 +25,17 @@ RESULT_KEY="signs/${JOB_ID}.json"
 # ---- live progress -------------------------------------------------------
 # Every few seconds the job rewrites signs/<job>.json so the install page can
 # show a real progress bar instead of a static "signing..." text.
-STAGE="queued"
 TOTAL=0
 START_TS=$(date +%s)
 HB_PID=""
 
 fbytes() { stat -c %s "$1" 2>/dev/null || echo 0; }
+
+# Background jobs run in a subshell, so the current stage is shared via a file.
+set_stage() { echo "$1" > "$WORK/stage"; }
+stage_now() { cat "$WORK/stage" 2>/dev/null || echo queued; }
+total_now() { cat "$WORK/total" 2>/dev/null || echo 0; }
+set_stage queued
 
 put_json() { # $1 file  -> upload to R2 (best effort, never fails the job)
   aws s3 cp "$1" "s3://${R2_BUCKET}/${RESULT_KEY}" \
@@ -45,29 +50,32 @@ status() { # $1 status  $2 stage  $3 percent  $4 message  $5 extra-json
 }
 
 heartbeat() {
-  local up=76
+  local up=76 st b o sp total
   while :; do
-    case "$STAGE" in
+    st=$(stage_now)
+    total=$(total_now)
+    case "$st" in
       download)
-        local b sp
         b=$(fbytes "$WORK/in.ipa")
         sp=0
-        if [ "${TOTAL:-0}" -gt 0 ]; then sp=$(( b * 100 / TOTAL )); fi
+        if [ "${total:-0}" -gt 0 ]; then sp=$(( b * 100 / total )); fi
         [ "$sp" -gt 100 ] && sp=100
         status running download $(( sp * 30 / 100 )) "Downloading app" \
-          ",\"stage_percent\":${sp},\"bytes\":${b},\"total\":${TOTAL}"
+          ",\"stage_percent\":${sp},\"bytes\":${b},\"total\":${total}"
         ;;
       sign)
-        local o sp
         o=$(fbytes "$WORK/out.ipa")
         sp=0
-        if [ "${TOTAL:-0}" -gt 0 ]; then sp=$(( o * 100 / TOTAL )); fi
+        if [ "${total:-0}" -gt 0 ]; then sp=$(( o * 100 / total )); fi
         [ "$sp" -gt 99 ] && sp=99
         status running sign $(( 30 + sp * 45 / 100 )) "Signing app" ",\"stage_percent\":${sp}"
         ;;
       upload)
         up=$(( up + 2 )); [ "$up" -gt 98 ] && up=98
         status running upload "$up" "Uploading signed app" ""
+        ;;
+      *)
+        status running queued 0 "Starting signing server" ""
         ;;
     esac
     sleep 4
@@ -104,13 +112,14 @@ echo "$P12_B64"  | tr -d '\n' | base64 -d > "$WORK/in.p12"            || die "p1
 echo "$PROV_B64" | tr -d '\n' | base64 -d > "$WORK/in.mobileprovision" || die "profile decode failed"
 
 TOTAL=$(curl -sIL --retry 2 "$BASE/$IPA_KEY" | awk 'tolower($1)=="content-length:"{v=$2} END{print v+0}' | tr -d '\r')
+echo "${TOTAL:-0}" > "$WORK/total"
 
-STAGE="download"
+set_stage download
 echo "Downloading ${IPA_KEY} (${TOTAL} bytes) ..."
 curl -fL --retry 3 --retry-delay 2 -o "$WORK/in.ipa" "$BASE/$IPA_KEY" || die "ipa download failed"
 ls -l "$WORK/in.ipa"
 
-STAGE="sign"
+set_stage sign
 echo "Signing ..."
 /tmp/zsign -k "$WORK/in.p12" -p "$P12_PASS" -m "$WORK/in.mobileprovision" \
   -f -z 1 -o "$WORK/out.ipa" "$WORK/in.ipa" || die "zsign failed"
@@ -118,7 +127,7 @@ wipe_keys
 
 unzip -l "$WORK/out.ipa" | grep -qi embedded.mobileprovision || die "profile not embedded"
 
-STAGE="upload"
+set_stage upload
 echo "Uploading ..."
 status running upload 76 "Uploading signed app" ""
 aws s3 cp "$WORK/out.ipa" "s3://${R2_BUCKET}/${OUT_KEY}" \
@@ -128,4 +137,4 @@ result ok "signed" "$BASE/$OUT_KEY"
 echo "DONE $BASE/$OUT_KEY"
 
 stop_heartbeat
-rm -f "$WORK/in.ipa" "$WORK/out.ipa" "$WORK/result.json" "$WORK/status.json"
+rm -f "$WORK/in.ipa" "$WORK/out.ipa" "$WORK/result.json" "$WORK/status.json" "$WORK/stage" "$WORK/total"
