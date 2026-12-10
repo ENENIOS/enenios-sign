@@ -12,6 +12,11 @@ EP="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 WORK=/tmp/signwork
 mkdir -p "$WORK"
 
+# aws-cli standard env names
+export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+export AWS_DEFAULT_REGION="auto"
+
 OUT_KEY="signed/${JOB_ID}-${IPA_KEY}"
 RESULT_KEY="signs/${JOB_ID}.json"
 
