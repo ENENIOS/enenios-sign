@@ -24,30 +24,22 @@ jobs:
       - name: Install build + upload tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential cmake libssl-dev zlib1g-dev \
-            libminizip-dev unzip zip curl
+          sudo apt-get install -y -qq unzip zip curl
           curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awsc.zip
           unzip -q /tmp/awsc.zip -d /tmp
           sudo /tmp/aws/install --update
 
       - name: Get zsign
         run: |
-          set -x
-          curl -fsSL -o /tmp/zsign.zip \
-            "https://github.com/zhlynn/zsign/releases/latest/download/zsign-linux.zip" || true
-          if [ -s /tmp/zsign.zip ]; then
-            unzip -qo /tmp/zsign.zip -d /tmp/zsignbin || true
-            find /tmp/zsignbin -name zsign -type f -exec cp {} /tmp/zsign \; || true
-          fi
-          if [ ! -x /tmp/zsign ]; then
-            git clone --depth 1 https://github.com/zhlynn/zsign.git /tmp/zz
-            mkdir -p /tmp/zz/build && cd /tmp/zz/build
-            cmake .. -DCMAKE_BUILD_TYPE=Release
-            make -j"$(nproc)"
-            cp zsign /tmp/zsign
-          fi
+          curl -fsSL -o /tmp/zsign.tar.gz \
+            "https://github.com/zhlynn/zsign/releases/latest/download/zsign-linux-musl-static.tar.gz"
+          mkdir -p /tmp/zb
+          tar -xzf /tmp/zsign.tar.gz -C /tmp/zb
+          BIN=$(find /tmp/zb -name zsign -type f | head -n1)
+          [ -n "$BIN" ] || { echo "zsign binary not found in archive"; exit 1; }
+          cp "$BIN" /tmp/zsign
           chmod +x /tmp/zsign
-          /tmp/zsign -v || true
+          /tmp/zsign -v
 
       - name: Sign and upload
         env:
